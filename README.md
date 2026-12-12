@@ -1,13 +1,13 @@
-# slurm-utils
+# slurmmjr
 
 Submit and inspect jobs on Linux with Bash and your site's Slurm commands on
 `PATH`. WSL also needs a configured Slurm client with access to the cluster.
-Run `slurm-utils --help` for the full command list.
+Run `slurmmjr --help` for the full command list.
 
 ## Submit a job
 
 ```bash
-slurm-utils sbatch 'my job.sh' -- --mem=4G --time=2:00:00
+slurmmjr sbatch 'my job.sh' -- --mem=4G --time=2:00:00
 slurm-sbatch -l 'my logs' -n array.sh -- --array=1-20
 ```
 
@@ -36,9 +36,9 @@ the pattern uses [Slurm's array ID and task index](https://slurm.schedmd.com/job
 
 ```bash
 slurm-sintx
-slurm-utils sintx 4 --time=00:30:00
+slurmmjr sintx 4 --time=00:30:00
 slurm-sintx --srun --ntasks=1 --pty bash
-slurm-utils sintx --salloc --nodes=1
+slurmmjr sintx --salloc --nodes=1
 slurm-squeue --states=RUNNING
 ```
 
@@ -46,12 +46,12 @@ The default uses ROC's `sintx --ntasks=2 --nodes=1`. Supply the task count
 first to override it, followed by site options. Where `sintx` is unavailable,
 explicitly select `--srun` or `--salloc`. These forward only the arguments you
 supply. Choose resources, partition and account according to site policy.
-`slurm-utils squeue` runs `squeue -u "$USER"` with your additional options.
+`slurmmjr squeue` runs `squeue -u "$USER"` with your additional options.
 
 ## Migrating from setupmjr
 
 The names `slurm-sbatch`, `slurm-sintx` and `slurm-squeue` remain available as
-symlinks to `slurm-utils`. Existing job scripts can keep their command lines.
+symlinks to `slurmmjr`. Existing job scripts can keep their command lines.
 Tools reading old flat submission logs should use the per-attempt directories
 above. The wrapper leaves `.gitignore` unchanged. To exclude local logs,
 add `/_tmp/log/sbatch/` to the repository's `.git/info/exclude` yourself.
@@ -61,8 +61,14 @@ scheduler commands, without submitting jobs.
 
 ## Install or upgrade
 
+From v0.2.0 the executable is `slurmmjr`. Replace calls to `slurm-utils` with
+`slurmmjr`. The older hyphenated helper names still work. If you installed
+v0.1.0, use setupmjr to migrate its links or review and move them aside before
+following the direct installation steps. Remove the old `slurm-utils` link only
+if you recognise it as your own previous installation.
+
 On Linux (including WSL), use Bash and GNU coreutils. With setupmjr's
-HPC release installer, run `setupmjr install --slurm-utils`. For a direct
+HPC release installer, run `setupmjr install --slurmmjr`. For a direct
 installation without sudo, run this from a login node with GitHub access.
 Use the same steps with a newer release tag to upgrade.
 
@@ -71,32 +77,39 @@ Use the same steps with a newer release tag to upgrade.
   set -eu
   bin="$HOME/.local/bin"
   mkdir -p "$bin"
-  stage=$(mktemp -d "$bin/.slurm-utils.XXXXXXXX")
+  stage=$(mktemp -d "$bin/.slurmmjr.XXXXXXXX")
   trap 'rm -rf "$stage"' EXIT
   cd "$stage"
-  url=https://github.com/MiguelRodo/slurm-utils/releases/download/v0.1.0
-  for file in slurm-utils checksums.txt; do
+  url=https://github.com/MiguelRodo/slurmmjr/releases/download/v0.2.0
+  for file in slurmmjr checksums.txt; do
     curl -fsSL "$url/$file" -o "$file"
   done
   sha256sum --check --strict checksums.txt
-  target=.slurm-utils-$(sha256sum slurm-utils | cut -d' ' -f1)
-  for cmd in slurm-utils slurm-sbatch slurm-sintx slurm-squeue; do
+  target=.slurmmjr-$(sha256sum slurmmjr | cut -d' ' -f1)
+  for cmd in slurmmjr slurm-sbatch slurm-sintx slurm-squeue; do
     if [[ -e "$bin/$cmd" || -L "$bin/$cmd" ]]; then
       link=$(readlink "$bin/$cmd" || true)
-      if [[ $cmd == slurm-utils && $link =~ ^\.slurm-utils-[a-f0-9]{64}$ ]] ||
-         [[ $cmd != slurm-utils && $link == slurm-utils ]]; then
+      if [[ $cmd == slurmmjr && $link =~ ^\.slurmmjr-[a-f0-9]{64}$ ]] ||
+         [[ $cmd != slurmmjr && $link == slurmmjr ]]; then
         continue
       fi
       echo "Review existing $bin/$cmd before installing" >&2
       exit 1
     fi
   done
-  chmod 755 slurm-utils
-  mv -T slurm-utils "$bin/$target"
-  ln -s "$target" slurm-utils
-  mv -T slurm-utils "$bin/slurm-utils"
+  chmod 755 slurmmjr
+  if [[ -e "$bin/$target" || -L "$bin/$target" ]]; then
+    [[ -f "$bin/$target" && ! -L "$bin/$target" && -x "$bin/$target" ]] || exit 1
+    cmp slurmmjr "$bin/$target"
+    rm slurmmjr
+  else
+    ln -T slurmmjr "$bin/$target"
+    rm slurmmjr
+  fi
+  ln -s "$target" slurmmjr
+  mv -T slurmmjr "$bin/slurmmjr"
   for cmd in slurm-sbatch slurm-sintx slurm-squeue; do
-    [[ -L "$bin/$cmd" ]] || ln -s slurm-utils "$bin/$cmd"
+    [[ -L "$bin/$cmd" ]] || ln -s slurmmjr "$bin/$cmd"
   done
 )
 export PATH="$HOME/.local/bin:$PATH"

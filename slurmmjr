@@ -3,7 +3,7 @@ set -eu
 
 usage() {
     cat <<'HELP'
-Usage: slurm-utils COMMAND [arguments]
+Usage: slurmmjr COMMAND [arguments]
   sbatch [-l DIR] [-n] [-d] SCRIPT [-- SBATCH_OPTIONS...]
     -l, --log-dir DIR   Store records under DIR (default _tmp/log/sbatch)
     -n, --no-sub-dir    Skip the script-name directory
@@ -17,13 +17,13 @@ HELP
 }
 
 fail() {
-    echo "slurm-utils: $*" >&2
+    echo "slurmmjr: $*" >&2
     exit 1
 }
 
 cmd=${0##*/}
 case "$cmd" in
-    slurm-utils)
+    slurmmjr)
         cmd=${1:-}
         if (( $# )); then shift; fi ;;
     *) cmd=${cmd#slurm-} ;;
