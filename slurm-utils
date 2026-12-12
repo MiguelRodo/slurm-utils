@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -eu
+
+usage() {
+    cat <<'HELP'
+Usage: slurm-utils COMMAND [arguments]
+  sbatch [-l DIR] [-n] [-d] SCRIPT [-- SBATCH_OPTIONS...]
+    -l, --log-dir DIR   Store records under DIR (default _tmp/log/sbatch)
+    -n, --no-sub-dir    Skip the script-name directory
+    -d, --debug         Show the command before submission
+  sintx [NTASKS [OPTIONS...]]   ROC sintx with one node and 2 tasks by default
+  sintx --srun ARGS...          Run srun with exactly these arguments
+  sintx --salloc ARGS...        Run salloc with exactly these arguments
+  squeue [OPTIONS...]           List the current user's jobs
+Each command also works as slurm-COMMAND through a symlink.
+HELP
+}
+
+fail() {
+    echo "slurm-utils: $*" >&2
+    exit 1
+}
+
+cmd=${0##*/}
+case "$cmd" in
+    slurm-utils)
+        cmd=${1:-}
+        if (( $# )); then shift; fi ;;
+    *) cmd=${cmd#slurm-} ;;
+esac
+case "$cmd" in
+    -h|--help) usage; exit 0 ;;
+    squeue) exec squeue -u "${USER:-$(id -un)}" "$@" ;;
+    sintx)
+        case ${1:-} in
+            -h|--help) usage; exit 0 ;;
+            --srun|--salloc) native=${1#--}; shift; exec "$native" "$@" ;;
+        esac
+        exec sintx --ntasks="${1:-2}" --nodes=1 "${@:2}" ;;
+    sbatch) ;;
+    *) usage >&2; exit 1 ;;
+esac
+
+dir=_tmp/log/sbatch
+script=
+subdir=true
+debug=false
+while (( $# )); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        -l|--log-dir)
+            [[ -n ${2:-} ]] || fail "$1 requires a directory"
+            dir=$2
+            shift ;;
+        -n|--no-sub-dir) subdir=false ;;
+        -d|--debug) debug=true ;;
+        --) shift; break ;;
+        -*) fail "unknown option $1 (put sbatch options after --)" ;;
+        *)
+            [[ -z $script ]] || fail "expected only one script"
+            script=$1 ;;
+    esac
+    shift
+done
+[[ -n $script ]] || fail "missing script"
+[[ -f $script ]] || fail "script not found: $script"
+[[ $script = /* ]] || script=$PWD/$script
+[[ $dir = /* ]] || dir=$PWD/$dir
+if $subdir; then
+    name=${script##*/}
+    name=${name%.*}
+    name=${name//[![:alnum:]_-]/}
+    [[ -n $name ]] || fail "empty script name after sanitising (use -n)"
+    dir=$dir/$name
+fi
+
+mkdir -p "$dir"
+record=$(mktemp -d "$dir/run_$(date +%Y-%m-%d_%H-%M-%S)_XXXXXXXX")
+cat "$script" > "$record/script"
+pattern=%j
+for option in "$@"; do
+    case $option in
+        --array|--array=*|-a*) pattern=%A_%a ;;
+    esac
+done
+if [[ -n ${SBATCH_ARRAY_INX:-} ]] || grep -Eq '^#SBATCH([[:space:]].*)?[[:space:]](--array[=[:space:]]|-a)' "$record/script"; then
+    pattern=%A_%a
+fi
+args=(sbatch "$@" -o "${record//%/%%}/run_${pattern}_out.txt" "$script")
+{
+    printf 'cd -- %q &&' "$PWD"
+    printf ' %q' "${args[@]}"
+    printf '\n'
+} > "$record/command"
+if $debug; then cat "$record/command" >&2; fi
+
+status=0
+"${args[@]}" > "$record/stdout" 2> "$record/stderr" || status=$?
+printf '%s\n' "$status" > "$record/status"
+cat "$record/stdout"
+cat "$record/stderr" >&2
+printf 'Submission record: %s\n' "$record" >&2
+if (( status )); then exit "$status"; fi
+
+response=$(<"$record/stdout")
+normal='^Submitted batch job ([0-9]+)( on cluster [^[:space:]]+)?$'
+parsable='^([0-9]+)(;[^[:space:];]+)?$'
+if [[ $response =~ $normal || $response =~ $parsable ]]; then
+    pattern=${pattern/#%[jA]/${BASH_REMATCH[1]}}
+fi
+printf 'Job output path (%%a = array index, %%j = job ID, %%A = array ID): %s/run_%s_out.txt\n' "$record" "$pattern"
