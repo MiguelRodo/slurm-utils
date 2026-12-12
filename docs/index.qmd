@@ -1,0 +1,26 @@
+---
+title: "Submit and inspect Slurm jobs"
+---
+
+**slurmmjr** wraps your cluster's Slurm commands and keeps a private record of each submission attempt. [Install slurmmjr](guide.qmd#install-or-upgrade) on a Linux login node or in a WSL environment with a configured Slurm client.
+
+## Inspect the queue
+
+```bash
+slurmmjr --help
+slurmmjr squeue --states=RUNNING
+```
+
+The queue command filters by your user. For a session on a cluster without ROC's `sintx`, see [interactive sessions](guide.qmd#interactive-sessions-and-queue).
+
+## Submit a script
+
+Run this from a directory the compute nodes can read. This command submits a real job. Adjust the limits and account for your site.
+
+```bash
+slurmmjr sbatch analysis.sh -- --mem=4G --time=02:00:00
+```
+
+A successful submission means Slurm accepted the request. Check the queue and job output for completion. Look in `_tmp/log/sbatch/analysis/run_*/` for the script snapshot, command, standard streams and submission status. Keep credential values out of scripts and arguments.
+
+See [job arrays and logs](guide.qmd#submit-a-job) or [run an R image with Apptainer](https://miguelrodo.github.io/apptainermjr/).
